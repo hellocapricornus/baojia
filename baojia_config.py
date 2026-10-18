@@ -52,7 +52,7 @@ BAOJIA_TYPE_LABELS = {
 }
 
 # 预设选项（录入时以按钮形式提供，也支持手动输入）
-BAOJIA_PRESET_MATERIALS = ["大区", "换汇杀", "拦截", "刷单", "精料", "滲透", "盗刷"]  # 料性
+BAOJIA_PRESET_MATERIALS = ["大区", "换汇杀", "拦截", "刷单", "精料", "渗透", "盗刷"]  # 料性
 BAOJIA_PRESET_ACCOUNTS = ["公户", "私户", "卡", "钱包"]   # 账户类别
 BAOJIA_PRESET_SETTLES = ["拖算", "进算"]                 # 结算方式
 
