@@ -11,6 +11,7 @@ from telegram import Update
 from telegram.ext import ContextTypes, ConversationHandler
 
 import baojia_database
+import baojia_fx
 import baojia_keyboards
 import baojia_texts
 import baojia_utils
@@ -36,6 +37,41 @@ def baojia_render_summary(baojia_country, baojia_rows, baojia_expanded):  # noqa
 
 
 # ==================== 群消息国家名匹配 ====================
+
+@baojia_utils.baojia_operator_only
+async def baojia_on_group_fx(baojia_update: Update, baojia_context: ContextTypes.DEFAULT_TYPE):  # noqa: ARG001
+    """群消息以「汇率」开头：汇率+国家 → 返回币安/欧易/Bybit C2C 最优价。
+
+    支持的写法（群里任何人发，仅限已启用操作员）：
+    - 汇率越南
+    - 汇率 越南
+    - 汇率VND
+    """
+    baojia_text = baojia_update.message.text or ""
+    # 去掉开头的「汇率」两字与常见分隔符
+    baojia_body = baojia_text.strip()
+    if not baojia_body.startswith("汇率"):
+        return
+    baojia_body = baojia_body[2:].strip(" \t，,：:、")
+    baojia_resolved = baojia_fx.baojia_fx_resolve_country(baojia_body)
+    if not baojia_resolved:
+        await baojia_update.message.chat.send_message(
+            f"暂不支持「{baojia_utils.baojia_esc(baojia_body)}」这个国家/法币。\n"
+            f"示例：汇率越南 / 汇率 VND / 汇率菲律宾",
+            disable_web_page_preview=True,
+        )
+        return
+    baojia_country, baojia_fiat = baojia_resolved
+    baojia_loading = await baojia_update.message.chat.send_message(
+        f"正在查询 {baojia_country}（{baojia_fiat}）在三家平台的 C2C 行情…"
+    )
+    baojia_rows = await baojia_fx.baojia_fx_fetch_all(baojia_fiat)
+    baojia_text_out = baojia_fx.baojia_fx_render(baojia_country, baojia_fiat, baojia_rows)
+    try:
+        await baojia_loading.edit_text(baojia_text_out, disable_web_page_preview=True)
+    except Exception:
+        await baojia_update.message.chat.send_message(baojia_text_out, disable_web_page_preview=True)
+
 
 @baojia_utils.baojia_operator_only
 async def baojia_on_group_country(baojia_update: Update, baojia_context: ContextTypes.DEFAULT_TYPE):  # noqa: ARG001
