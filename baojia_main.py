@@ -293,6 +293,15 @@ def baojia_register_handlers(baojia_app):
 
     # ---------- 群内查询 ----------
 
+    # 群消息「汇率 + 国家」→ 三家 C2C 行情（需先于国家名匹配注册，避免被截获）
+    baojia_app.add_handler(
+        MessageHandler(
+            filters.TEXT & ~filters.COMMAND & filters.ChatType.GROUPS
+            & filters.Regex(r"^汇率\s*\S+"),
+            baojia_handler_group.baojia_on_group_fx,
+        )
+    )
+
     # 群消息国家名匹配（只处理群消息，不过滤命令）
     baojia_app.add_handler(
         MessageHandler(
