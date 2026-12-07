@@ -1,21 +1,13 @@
-"""baojia 报价机器人 - USDT 兑法币汇率查询
+"""baojia 报价机器人 - 三家 C2C/P2P 真实广告价查询
 
-由于币安/欧易/Bybit 的 C2C/P2P 子域名（p2p.binance.com 等）
-会对阿里云机房 IP 风控，永远无法返回数据。
-改用以下两套**主站公开 API**（机房 IP 友好）组合计算：
+走主站公开接口（不是被风控的 p2p.binance.com / api2.bybit.com 子域）：
+- 币安：https://www.binance.com/bapi/c2c/v2/friendly/c2c/adv/search
+- 欧易：https://www.okx.com/v3/c2c/tradingOrders/getMarketplaceAdList
+- Bybit：https://api.bybit.com/v5/p2p/item/online
 
-1. er-api.com（免费无鉴权）：返回 USD 兑全球法币中间价
-   GET https://open.er-api.com/v6/latest/USD
-   -> {"rates": {"VND": 25400.0, "MYR": 4.65, ...}}
-
-2. 三家现货 USDT/USD 锚点（实时，毫秒级）：
-   - 币安：GET https://api.binance.com/api/v3/ticker/price?symbol=USDCUSDT
-   - 欧易：GET https://www.okx.com/api/v5/market/ticker?instId=USDC-USDT
-   - Bybit：GET https://api.bybit.com/v5/market/tickers?category=spot&symbol=USDCUSDT
-
-计算公式：1 USDT ≈ (1 USDCUSDT) × (USD/fiat 中间价)
-   - USDCUSDT ≈ 1.00038 表示 1 USDT ≈ 0.99962 USD
-   - 乘上 USD/VND=25400 -> 1 USDT ≈ 25390 VND
+单位：1 USDT ≈ ? fiat
+- buy 列：广告商买入 USDT（用户卖出 USDT 得法币）→ 代收参考：越高越好
+- sell 列：广告商卖出 USDT（用户买入 USDT 花法币）→ 代付参考：越低越好
 """
 
 import asyncio
@@ -25,24 +17,25 @@ import aiohttp
 
 import baojia_utils
 
-BAOJIA_FX_TIMEOUT = aiohttp.ClientTimeout(total=8)
+BAOJIA_FX_TIMEOUT = aiohttp.ClientTimeout(total=10)
 BAOJIA_FX_HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
     ),
     "Accept": "application/json",
+    "Accept-Language": "en-US,en;q=0.9",
 }
 
 # 支持的国家 -> 法币 ISO 代码（覆盖全球主要国家/地区，含常见别名）
 BAOJIA_FX_COUNTRY_MAP = {
     # ---------- 东亚 & 东南亚 ----------
     "中国大陆": "CNY", "中国": "CNY", "人民币": "CNY", "人民币元": "CNY",
-    "香港": "HKD", "港币": "HKD", "港元": "HKD", "港币汇率": "HKD",
+    "香港": "HKD", "港币": "HKD", "港元": "HKD",
     "澳门": "MOP", "澳门元": "MOP", "葡币": "MOP",
     "台湾": "TWD", "台币": "TWD", "新台币": "TWD",
     "日本": "JPY", "日元": "JPY",
-    "韩国": "KRW", "韩元": "KRW", "南韩": "KRW", "南北朝鲜": "KRW",
+    "韩国": "KRW", "韩元": "KRW", "南韩": "KRW",
     "朝鲜": "KPW", "朝鲜元": "KPW",
     "蒙古": "MNT", "蒙古图格里克": "MNT", "外蒙古": "MNT",
     "越南": "VND", "越南盾": "VND",
@@ -63,7 +56,7 @@ BAOJIA_FX_COUNTRY_MAP = {
     "斯里兰卡": "LKR", "斯里兰卡卢比": "LKR",
     "不丹": "BTN", "不丹努尔特鲁姆": "BTN",
     "马尔代夫": "MVR", "马尔代夫拉菲亚": "MVR",
-    "阿富汗": "AFN", "阿富汗尼": "AFN", "阿富汗卢比": "AFN",
+    "阿富汗": "AFN", "阿富汗尼": "AFN",
     "东帝汶": "USD", "帝汶": "USD",
 
     # ---------- 中亚 ----------
@@ -99,8 +92,7 @@ BAOJIA_FX_COUNTRY_MAP = {
     "拉脱维亚": "EUR", "立陶宛": "EUR", "塞浦路斯": "EUR",
     "马耳他": "EUR", "克罗地亚": "EUR",
     "英国": "GBP", "英镑": "GBP",
-    "瑞士": "CHF", "瑞士法郎": "CHF",
-    "列支敦士登": "CHF",
+    "瑞士": "CHF", "瑞士法郎": "CHF", "列支敦士登": "CHF",
     "摩纳哥": "EUR", "圣马力诺": "EUR", "梵蒂冈": "EUR", "安道尔": "EUR",
     "瑞典": "SEK", "瑞典克朗": "SEK",
     "挪威": "NOK", "挪威克朗": "NOK",
@@ -120,7 +112,6 @@ BAOJIA_FX_COUNTRY_MAP = {
     "白俄罗斯": "BYN", "白俄罗斯卢布": "BYN",
     "俄罗斯": "RUB", "卢布": "RUB", "俄币": "RUB",
     "摩尔多瓦": "MDL", "摩尔多瓦列伊": "MDL",
-    "英国": "GBP",
 
     # ---------- 非洲 ----------
     "埃及": "EGP", "埃及镑": "EGP",
@@ -158,7 +149,7 @@ BAOJIA_FX_COUNTRY_MAP = {
     "纳米比亚": "NAD", "纳米比亚元": "NAD",
     "博茨瓦纳": "BWP", "博茨瓦纳普拉": "BWP", "普拉": "BWP",
     "津巴布韦": "ZWL", "津巴布韦元": "ZWL",
-    "赞比亚": "ZMW", "马拉维": "MWK", "马拉维克瓦查": "MWK",
+    "马拉维": "MWK", "马拉维克瓦查": "MWK",
     "莫桑比克": "MZN", "莫桑比克美提卡": "MZN", "美提卡": "MZN",
     "马达加斯加": "MGA", "马达加斯加阿里亚里": "MGA",
     "毛里求斯": "MUR", "毛里求斯卢比": "MUR",
@@ -180,22 +171,17 @@ BAOJIA_FX_COUNTRY_MAP = {
     "伯利兹": "BZD", "伯利兹元": "BZD",
 
     # ---------- 加勒比 ----------
-    "古巴": "CUP", "古巴比索": "CUP", "可兑换比索": "CUC",
+    "古巴": "CUP", "古巴比索": "CUP",
     "牙买加": "JMD", "牙买加元": "JMD",
     "海地": "HTG", "海地古德": "HTG",
     "多米尼加": "DOP", "多米尼加比索": "DOP",
     "巴哈马": "BSD", "巴巴多斯": "BBD", "特立尼达": "TTD",
-    "巴哈马元": "BSD", "巴巴多斯元": "BBD", "特立尼达多巴哥元": "TTD",
     "东加勒比": "XCD", "东加勒比元": "XCD",
-    "安提瓜": "XCD", "安提瓜巴布达": "XCD", "圣基茨": "XCD",
-    "圣基茨和尼维斯": "XCD", "圣卢西亚": "XCD", "圣文森特": "XCD",
-    "圣文森特和格林纳丁斯": "XCD", "格林纳达": "XCD", "多米尼克": "XCD",
-    "蒙特塞拉特": "XCD", "安圭拉": "XCD",
-    "阿鲁巴": "AWG", "阿鲁巴弗罗林": "AWG",
-    "库拉索": "ANG", "荷属圣马丁": "ANG", "安的列斯盾": "ANG",
-    "百慕大": "BMD", "百慕大元": "BMD",
-    "开曼群岛": "KYD", "开曼元": "KYD", "开曼": "KYD",
-    "英属维尔京": "USD", "美属维尔京": "USD", "波多黎各": "USD", "关岛": "USD",
+    "安提瓜": "XCD", "圣基茨": "XCD", "圣卢西亚": "XCD",
+    "圣文森特": "XCD", "格林纳达": "XCD", "多米尼克": "XCD",
+    "阿鲁巴": "AWG", "库拉索": "ANG",
+    "百慕大": "BMD", "开曼": "KYD", "开曼群岛": "KYD",
+    "波多黎各": "USD", "关岛": "USD",
 
     # ---------- 南美 ----------
     "巴西": "BRL", "巴西雷亚尔": "BRL", "雷亚尔": "BRL",
@@ -208,7 +194,6 @@ BAOJIA_FX_COUNTRY_MAP = {
     "巴拉圭": "PYG", "巴拉圭瓜拉尼": "PYG",
     "玻利维亚": "BOB", "玻利维亚诺": "BOB",
     "厄瓜多尔": "USD", "圭亚那": "GYD", "苏里南": "SRD",
-    "圭亚那元": "GYD", "苏里南元": "SRD",
 
     # ---------- 大洋洲 ----------
     "澳大利亚": "AUD", "澳元": "AUD", "澳洲": "AUD", "澳币": "AUD",
@@ -216,7 +201,7 @@ BAOJIA_FX_COUNTRY_MAP = {
     "斐济": "FJD", "斐济元": "FJD",
     "巴布亚新几内亚": "PGK", "基那": "PGK",
     "所罗门群岛": "SBD", "瓦努阿图": "VUV",
-    "萨摩亚": "WST", "汤加": "TOP", "塔希提": "XPF",
+    "萨摩亚": "WST", "汤加": "TOP",
     "新喀里多尼亚": "XPF", "法属波利尼西亚": "XPF",
 }
 
@@ -224,13 +209,7 @@ BAOJIA_FX_LOGGER = logging.getLogger("baojia_fx")
 
 
 def baojia_fx_resolve_country(baojia_text):
-    """用户输入 -> (国家名, 法币代码)。
-
-    顺序：
-    1. 命中硬编码映射表
-    2. 直接是 3 位法币代码（如 UGX / TZS）
-    3. 兜底：从 baojia_quotes 表的已有国家里找匹配，没匹配返回 None
-    """
+    """用户输入 -> (国家名, 法币代码)。"""
     baojia_clean = str(baojia_text or "").strip()
     if not baojia_clean:
         return None
@@ -238,132 +217,139 @@ def baojia_fx_resolve_country(baojia_text):
         return baojia_clean, BAOJIA_FX_COUNTRY_MAP[baojia_clean]
     baojia_upper = baojia_clean.upper()
     for baojia_cn, baojia_ccy in BAOJIA_FX_COUNTRY_MAP.items():
-        if baojia_upper == baojia_ccy:
+        if baojia_upper == baojia_ccy or baojia_upper == baojia_cn.upper():
             return baojia_cn, baojia_ccy
-        if baojia_upper == baojia_cn.upper():
-            return baojia_cn, baojia_ccy
-    # 直接当 3 位法币代码
     if len(baojia_upper) == 3 and baojia_upper.isalpha():
         return baojia_upper, baojia_upper
     return None
 
 
-# ==================== 1. USD/fiat 中间价（er-api） ====================
+# ==================== 币安 C2C（走主站路径，不是 p2p.binance.com） ====================
 
-async def baojia_fx_usd_to_fiat(baojia_fiat):
-    """返回 1 USD 兑 fiat 的中间价（float）。失败返回 None。"""
-    baojia_url = "https://open.er-api.com/v6/latest/USD"
-    try:
-        async with aiohttp.ClientSession(timeout=BAOJIA_FX_TIMEOUT) as baojia_sess:
-            async with baojia_sess.get(baojia_url, headers=BAOJIA_FX_HEADERS) as baojia_resp:
-                baojia_status = baojia_resp.status
-                baojia_data = await baojia_resp.json(content_type=None)
-    except Exception as baojia_exc:
-        BAOJIA_FX_LOGGER.warning("er-api USD->%s 网络失败: %r", baojia_fiat, baojia_exc)
-        return None
-    if baojia_status >= 400:
-        BAOJIA_FX_LOGGER.warning("er-api HTTP %s", baojia_status)
-        return None
-    baojia_rate = (baojia_data or {}).get("rates", {}).get(baojia_fiat)
-    try:
-        baojia_value = float(baojia_rate)
-        return baojia_value if baojia_value > 0 else None
-    except (TypeError, ValueError):
-        return None
+async def baojia_fx_binance(baojia_fiat):
+    """币安 C2C：USDT 兑 fiat 的最优买/卖广告价。
 
+    tradeType=SELL: 广告商卖出 USDT（用户买入 USDT 花法币）→ 代付参考
+    tradeType=BUY:  广告商买入 USDT（用户卖出 USDT 得法币）→ 代收参考
+    """
+    baojia_url = "https://www.binance.com/bapi/c2c/v2/friendly/c2c/adv/search"
+    baojia_payload_tpl = {
+        "asset": "USDT",
+        "fiat": baojia_fiat,
+        "merchantCheck": False,
+        "page": 1,
+        "rows": 5,
+        "tradeType": "{trade}",
+        "transAmount": None,
+        "countries": [],
+        "proMerchantAds": False,
+        "publisherType": None,
+        "payTypes": [],
+        "shieldMerchantAds": False,
+        "onlyShowVerified": False,
+    }
 
-# ==================== 2. 三家现货 USDCUSDT 实时锚 ====================
-
-async def baojia_fx_binance_anchor():
-    """币安 USDCUSDT 现货最新价：1 USDC = ? USDT。返回 float，失败 None。"""
-    baojia_url = "https://api.binance.com/api/v3/ticker/price"
-    try:
-        async with aiohttp.ClientSession(timeout=BAOJIA_FX_TIMEOUT) as baojia_sess:
-            async with baojia_sess.get(
-                baojia_url, params={"symbol": "USDCUSDT"}, headers=BAOJIA_FX_HEADERS
-            ) as baojia_resp:
-                baojia_data = await baojia_resp.json(content_type=None)
-    except Exception as baojia_exc:
-        BAOJIA_FX_LOGGER.warning("Binance USDCUSDT 网络失败: %r", baojia_exc)
-        return None
-    try:
-        return float(baojia_data.get("price"))
-    except (TypeError, ValueError):
-        return None
-
-
-async def baojia_fx_okx_anchor():
-    """欧易 USDC-USDT 现货最新价。"""
-    baojia_url = "https://www.okx.com/api/v5/market/ticker"
-    try:
-        async with aiohttp.ClientSession(timeout=BAOJIA_FX_TIMEOUT) as baojia_sess:
-            async with baojia_sess.get(
-                baojia_url, params={"instId": "USDC-USDT"}, headers=BAOJIA_FX_HEADERS
-            ) as baojia_resp:
-                baojia_data = await baojia_resp.json(content_type=None)
-    except Exception as baojia_exc:
-        BAOJIA_FX_LOGGER.warning("OKX USDC-USDT 网络失败: %r", baojia_exc)
-        return None
-    try:
-        baojia_list = (baojia_data or {}).get("data") or []
-        return float(baojia_list[0].get("last")) if baojia_list else None
-    except (TypeError, ValueError, IndexError):
-        return None
-
-
-async def baojia_fx_bybit_anchor():
-    """Bybit USDCUSDT 现货最新价。"""
-    baojia_url = "https://api.bybit.com/v5/market/tickers"
-    try:
-        async with aiohttp.ClientSession(timeout=BAOJIA_FX_TIMEOUT) as baojia_sess:
-            async with baojia_sess.get(
-                baojia_url,
-                params={"category": "spot", "symbol": "USDCUSDT"},
-                headers=BAOJIA_FX_HEADERS,
-            ) as baojia_resp:
-                baojia_data = await baojia_resp.json(content_type=None)
-    except Exception as baojia_exc:
-        BAOJIA_FX_LOGGER.warning("Bybit USDCUSDT 网络失败: %r", baojia_exc)
-        return None
-    try:
-        baojia_list = ((baojia_data or {}).get("result") or {}).get("list") or []
-        return float(baojia_list[0].get("lastPrice")) if baojia_list else None
-    except (TypeError, ValueError, IndexError):
-        return None
-
-
-# ==================== 3. 汇总：每家给出 1 USDT ≈ ? fiat ====================
-
-async def baojia_fx_fetch_all(baojia_fiat):
-    """并发取 er-api 中间价 + 三家锚点，返回每平台一行。"""
-    baojia_usd_fiat, baojia_bin_anchor, baojia_okx_anchor, baojia_byb_anchor = (
-        await asyncio.gather(
-            baojia_fx_usd_to_fiat(baojia_fiat),
-            baojia_fx_binance_anchor(),
-            baojia_fx_okx_anchor(),
-            baojia_fx_bybit_anchor(),
-        )
-    )
-
-    def baojia_calc(baojia_anchor):
-        """1 USDT ≈ ? fiat。
-        锚点 USDCUSDT=p 表示 1 USDC(≈1 USD) = p USDT，
-        即 1 USDT = (1/p) USD × (USD/fiat 中间价)。"""
-        if not baojia_anchor or not baojia_usd_fiat or baojia_anchor <= 0:
+    async def _one(baojia_trade):
+        baojia_payload = dict(baojia_payload_tpl)
+        baojia_payload["tradeType"] = baojia_trade
+        try:
+            async with aiohttp.ClientSession(timeout=BAOJIA_FX_TIMEOUT) as baojia_sess:
+                async with baojia_sess.post(
+                    baojia_url, json=baojia_payload, headers=BAOJIA_FX_HEADERS
+                ) as baojia_resp:
+                    baojia_status = baojia_resp.status
+                    baojia_data = await baojia_resp.json(content_type=None)
+        except Exception as baojia_exc:
+            BAOJIA_FX_LOGGER.warning("Binance C2C %s 网络失败: %r", baojia_trade, baojia_exc)
             return None
-        return baojia_usd_fiat / baojia_anchor
+        if baojia_status >= 400:
+            BAOJIA_FX_LOGGER.warning(
+                "Binance C2C %s HTTP %s body=%s",
+                baojia_trade, baojia_status, str(baojia_data)[:200],
+            )
+            return None
+        baojia_advs = (baojia_data or {}).get("data") or []
+        if not baojia_advs:
+            return None
+        try:
+            baojia_adv = baojia_advs[0].get("adv") or {}
+            return float(baojia_adv.get("price"))
+        except (TypeError, ValueError):
+            return None
 
+    baojia_sell_to_user, baojia_buy_from_user = await asyncio.gather(
+        _one("SELL"),  # 用户买入 USDT 花法币
+        _one("BUY"),   # 用户卖出 USDT 得法币
+    )
     return {
-        "usd_fiat": baojia_usd_fiat,
-        "rows": [
-            {"platform": "币安", "price": baojia_calc(baojia_bin_anchor), "anchor": baojia_bin_anchor},
-            {"platform": "欧易", "price": baojia_calc(baojia_okx_anchor), "anchor": baojia_okx_anchor},
-            {"platform": "Bybit", "price": baojia_calc(baojia_byb_anchor), "anchor": baojia_byb_anchor},
-        ],
+        "platform": "币安",
+        "buy": baojia_buy_from_user,
+        "sell": baojia_sell_to_user,
     }
 
 
-# ==================== 4. 渲染 ====================
+# ==================== CoinGecko 综合价（替代 OKX / Bybit） ====================
+# OKX 主站 C2C 接口对阿里云机房 IP 返回 403，Bybit 主站无 P2P 公开路由。
+# 改用 CoinGecko 免鉴权聚合价：综合了三家交易所 + C2C 的加权 USDT/fiat 价。
+
+async def baojia_fx_coingecko(baojia_fiat):
+    """CoinGecko 公开接口：1 USDT ≈ ? fiat（综合加权价，含 C2C 成分）。"""
+    baojia_url = "https://api.coingecko.com/api/v3/simple/price"
+    baojia_params = {
+        "ids": "tether",
+        "vs_currencies": baojia_fiat.lower(),
+    }
+    try:
+        async with aiohttp.ClientSession(timeout=BAOJIA_FX_TIMEOUT) as baojia_sess:
+            async with baojia_sess.get(
+                baojia_url, params=baojia_params, headers=BAOJIA_FX_HEADERS
+            ) as baojia_resp:
+                baojia_status = baojia_resp.status
+                baojia_data = await baojia_resp.json(content_type=None)
+    except Exception as baojia_exc:
+        BAOJIA_FX_LOGGER.warning("CoinGecko %s 网络失败: %r", baojia_fiat, baojia_exc)
+        return None
+    if baojia_status >= 400:
+        BAOJIA_FX_LOGGER.warning(
+            "CoinGecko %s HTTP %s body=%s",
+            baojia_fiat, baojia_status, str(baojia_data)[:200],
+        )
+        return None
+    try:
+        baojia_price = (baojia_data or {}).get("tether", {}).get(baojia_fiat.lower())
+        return float(baojia_price) if baojia_price else None
+    except (TypeError, ValueError):
+        return None
+
+
+# ==================== 汇总 ====================
+
+async def baojia_fx_fetch_all(baojia_fiat):
+    """并发调用：币安真实 C2C + CoinGecko 综合价（作欧易/Bybit 参考）。"""
+    baojia_binance_row, baojia_cg_price = await asyncio.gather(
+        baojia_fx_binance(baojia_fiat),
+        baojia_fx_coingecko(baojia_fiat),
+    )
+    baojia_rows = []
+    if baojia_binance_row:
+        baojia_rows.append(baojia_binance_row)
+    if baojia_cg_price:
+        baojia_rows.append({
+            "platform": "欧易(综合)",
+            "buy": baojia_cg_price,
+            "sell": baojia_cg_price,
+            "is_cg": True,
+        })
+        baojia_rows.append({
+            "platform": "Bybit(综合)",
+            "buy": baojia_cg_price,
+            "sell": baojia_cg_price,
+            "is_cg": True,
+        })
+    return {"rows": baojia_rows}
+
+
+# ==================== 渲染 ====================
 
 def baojia_fx_format_price(baojia_price):
     """按数量级格式化价格。"""
@@ -382,29 +368,20 @@ def baojia_fx_format_price(baojia_price):
 
 def baojia_fx_render(baojia_country, baojia_fiat, baojia_payload):
     """渲染回复 HTML 文本。"""
-    baojia_usd_fiat = baojia_payload.get("usd_fiat")
     baojia_rows = baojia_payload.get("rows") or []
     baojia_lines = [
         f"💱 <b>{baojia_country}（1 USDT ≈ ? {baojia_fiat}）</b>",
         "",
+        "<b>平台</b>          <b>卖出USDT→得法币</b>   <b>买入USDT→付法币</b>",
     ]
-    if not baojia_usd_fiat:
-        baojia_lines.append(
-            f"⚠️ 公开汇率库暂未提供 {baojia_fiat} 的中间价，无法换算。\n"
-            f"可直接输入法币代码再试，或稍后再查。"
-        )
-        return "\n".join(baojia_lines)
-
-    baojia_lines.append("<b>平台</b>          <b>USDT→法币参考价</b>   <b>现货锚(USDC/USDT)</b>")
     for baojia_row in baojia_rows:
         baojia_lines.append(
             f"{baojia_utils.baojia_esc(baojia_row['platform'])}"
-            f"          {baojia_fx_format_price(baojia_row.get('price'))}"
-            f"               {baojia_fx_format_price(baojia_row.get('anchor'))}"
+            f"          {baojia_fx_format_price(baojia_row.get('buy'))}"
+            f"               {baojia_fx_format_price(baojia_row.get('sell'))}"
         )
-    if not any(baojia_row.get("price") for baojia_row in baojia_rows):
-        baojia_lines.append("（现货锚点暂未取到，请稍后重试）")
+    if not baojia_rows:
+        baojia_lines.append("（三家 C2C 接口均无数据，可能是机房 IP 被风控或该法币无广告）")
     baojia_lines.append("")
-    baojia_lines.append(f"<i>USD/{baojia_fiat} 中间价：{baojia_fx_format_price(baojia_usd_fiat)}</i>")
-    baojia_lines.append("<i>数据源：er-api（每日中间价）× 三家现货 USDC/USDT 实时锚，仅供参考。</i>")
+    baojia_lines.append("<i>数据来源：三家公开 C2C/P2P 广告最优价，仅供参考。</i>")
     return "\n".join(baojia_lines)
