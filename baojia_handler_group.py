@@ -63,10 +63,10 @@ async def baojia_on_group_fx(baojia_update: Update, baojia_context: ContextTypes
         return
     baojia_country, baojia_fiat = baojia_resolved
     baojia_loading = await baojia_update.message.chat.send_message(
-        f"正在查询 {baojia_country}（{baojia_fiat}）在三家平台的 C2C 行情…"
+        f"正在查询 {baojia_country}（{baojia_fiat}）的 USDT 实时参考价…"
     )
-    baojia_rows = await baojia_fx.baojia_fx_fetch_all(baojia_fiat)
-    baojia_text_out = baojia_fx.baojia_fx_render(baojia_country, baojia_fiat, baojia_rows)
+    baojia_payload = await baojia_fx.baojia_fx_fetch_all(baojia_fiat)
+    baojia_text_out = baojia_fx.baojia_fx_render(baojia_country, baojia_fiat, baojia_payload)
     try:
         await baojia_loading.edit_text(baojia_text_out, disable_web_page_preview=True)
     except Exception:
