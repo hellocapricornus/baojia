@@ -40,6 +40,13 @@
   .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .type-switch { display: flex; gap: 8px; }
   .type-switch label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+  .type-history-row { display: flex; gap: 16px; align-items: flex-start; }
+  .type-history-row .type-col { flex-shrink: 0; }
+  .type-history-row .history-col { flex: 1; min-width: 0; }
+  .history-list { max-height: 96px; overflow-y: auto; border: 1px solid #eef0f3; border-radius: 6px; padding: 6px 8px; font-size: 12px; color: #4b5563; background: #fafafa; }
+  .history-item { padding: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .history-item .history-actor { color: #111827; font-weight: 600; }
+  .history-empty { color: #9ca3af; }
   .modal-footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
   .warn { background: #fef3c7; color: #92400e; padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; font-size: 13px; }
   .stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 16px; }
@@ -109,7 +116,8 @@
 
   <div class="toolbar">
     <label>国家</label>
-    <select id="filter-country"><option value="">全部</option></select>
+    <input id="filter-country" list="dl-filter-country" placeholder="选择或输入，留空全部" style="width:160px" autocomplete="off">
+    <datalist id="dl-filter-country"></datalist>
     <label>类型</label>
     <select id="filter-type">
       <option value="">全部</option>
@@ -158,31 +166,58 @@
 </div>
 </div><!-- /#app -->
 
+<datalist id="dl-material">
+  <option value="渗透"></option>
+  <option value="盗刷"></option>
+  <option value="刷单"></option>
+  <option value="精聊"></option>
+  <option value="大区"></option>
+  <option value="换汇杀"></option>
+  <option value="拦截"></option>
+</datalist>
+<datalist id="dl-account">
+  <option value="钱包"></option>
+  <option value="卡"></option>
+  <option value="公户"></option>
+  <option value="私户"></option>
+</datalist>
+<datalist id="dl-settle">
+  <option value="拖算"></option>
+  <option value="进算"></option>
+</datalist>
+<datalist id="dl-sales"></datalist>
+
 <!-- 新建/编辑弹窗 -->
 <div class="modal-mask" id="modal">
   <div class="modal">
     <h3 id="modal-title">新建报价</h3>
     <form id="quote-form" onsubmit="return saveQuote(event)">
       <input type="hidden" id="f-id">
-      <div class="form-row">
-        <label>类型</label>
-        <div class="type-switch">
-          <label><input type="radio" name="baojia_type" value="collect" checked onchange="toggleType()"> 代收</label>
-          <label><input type="radio" name="baojia_type" value="pay" onchange="toggleType()"> 代付</label>
+      <div class="form-row type-history-row">
+        <div class="type-col">
+          <label>类型</label>
+          <div class="type-switch">
+            <label><input type="radio" name="baojia_type" value="collect" checked onchange="toggleType()"> 代收</label>
+            <label><input type="radio" name="baojia_type" value="pay" onchange="toggleType()"> 代付</label>
+          </div>
+        </div>
+        <div class="history-col" id="history-col" style="display:none">
+          <label>操作记录</label>
+          <div class="history-list" id="quote-history"></div>
         </div>
       </div>
       <div class="form-grid">
         <div class="form-row"><label>国家 *</label><input id="f-country" required></div>
-        <div class="form-row collect-only"><label>料性</label><input id="f-material"></div>
-        <div class="form-row collect-only"><label>账户类别</label><input id="f-account"></div>
-        <div class="form-row collect-only"><label>结算方式</label><input id="f-settle"></div>
+        <div class="form-row collect-only"><label>料性</label><input id="f-material" list="dl-material" autocomplete="off"></div>
+        <div class="form-row collect-only"><label>账户类别</label><input id="f-account" list="dl-account" autocomplete="off"></div>
+        <div class="form-row collect-only"><label>结算方式</label><input id="f-settle" list="dl-settle" autocomplete="off"></div>
         <div class="form-row"><label>手续费% *</label><input id="f-fee" type="number" step="0.01" required></div>
         <div class="form-row"><label>汇率 *</label><input id="f-rate" type="number" step="0.0001" required></div>
         <div class="form-row pay-only" style="display:none"><label>单笔费用</label><input id="f-single" type="number" step="0.01" value="0"></div>
         <div class="form-row"><label>群组 ID *</label><input id="f-gid" type="number" required></div>
         <div class="form-row"><label>群名称</label><input id="f-gname"></div>
         <div class="form-row"><label>所属公群</label><input id="f-parent"></div>
-        <div class="form-row"><label>业务员</label><input id="f-sales"></div>
+        <div class="form-row"><label>业务员</label><input id="f-sales" list="dl-sales" autocomplete="off"></div>
       </div>
       <div class="form-row"><label>备注</label><textarea id="f-remark"></textarea></div>
       <div class="modal-footer">
@@ -281,6 +316,7 @@ function showApp(user) {
   loadCountries();
   loadQuotes();
   loadStats();
+  loadSalesOptions();
   if (isAdmin) loadUsers();
 }
 
@@ -501,15 +537,22 @@ async function loadStats() {
 async function loadCountries() {
   const r = await apiFetch(API.countries);
   const d = await r.json();
-  const sel = document.getElementById('filter-country');
-  const cur = sel.value;
-  sel.innerHTML = '<option value="">全部</option>' + d.countries.map(c => `<option value="${c}">${c}</option>`).join('');
-  sel.value = cur;
+  const dl = document.getElementById('dl-filter-country');
+  dl.innerHTML = d.countries.map(c => `<option value="${esc(c)}"></option>`).join('');
+}
+
+async function loadSalesOptions() {
+  try {
+    const r = await apiFetch('/api/sales-options');
+    const d = await r.json();
+    const dl = document.getElementById('dl-sales');
+    dl.innerHTML = (d.options || []).map(name => `<option value="${esc(name)}"></option>`).join('');
+  } catch (e) {}
 }
 
 async function loadQuotes() {
   const params = new URLSearchParams();
-  const c = document.getElementById('filter-country').value;
+  const c = document.getElementById('filter-country').value.trim();
   const t = document.getElementById('filter-type').value;
   const m = document.getElementById('filter-material').value.trim();
   const gid = document.getElementById('filter-gid').value.trim();
@@ -588,7 +631,42 @@ function openModal(row) {
   document.getElementById('f-sales').value = row ? (row.baojia_sales || '') : '';
   document.getElementById('f-remark').value = row ? (row.baojia_remark || '') : '';
   toggleType();
+  loadSalesOptions();
+  loadQuoteHistory(row ? row.baojia_quote_id : null);
   document.getElementById('modal').classList.add('show');
+}
+
+async function loadQuoteHistory(quoteId) {
+  const col = document.getElementById('history-col');
+  const list = document.getElementById('quote-history');
+  if (!quoteId) {
+    col.style.display = 'none';
+    list.innerHTML = '';
+    return;
+  }
+  col.style.display = '';
+  list.innerHTML = '<span class="history-empty">加载中...</span>';
+  try {
+    const r = await apiFetch(`${API.quotes}/${quoteId}/history`);
+    const d = await r.json();
+    if (!d.ok || !d.history || !d.history.length) {
+      list.innerHTML = '<span class="history-empty">暂无操作记录</span>';
+      return;
+    }
+    const actionLabels = { create: '新建', update: '更新', delete: '删除' };
+    list.innerHTML = d.history.map(h => {
+      const actor = (h.baojia_operator_username || '').trim()
+        || (h.baojia_operator_full_name || '').trim()
+        || `用户 ${h.baojia_changed_by}`;
+      const time = (h.baojia_changed_at || '').slice(5, 16);
+      const action = actionLabels[h.baojia_action] || h.baojia_action;
+      return `<div class="history-item" title="${esc(h.baojia_changed_at || '')}">
+        ${esc(time)} <span class="history-actor">${esc(actor)}</span> ${esc(action)}
+      </div>`;
+    }).join('');
+  } catch (e) {
+    list.innerHTML = '<span class="history-empty">加载失败</span>';
+  }
 }
 
 function closeModal() {
@@ -637,11 +715,6 @@ async function delQuote(id) {
   loadQuotes();
   loadStats();
 }
-
-// 点击遮罩关闭
-document.getElementById('modal').addEventListener('click', e => {
-  if (e.target.id === 'modal') closeModal();
-});
 
 checkAuth();
 </script>
