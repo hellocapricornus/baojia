@@ -340,6 +340,20 @@ async def baojia_web_countries(baojia_request):  # noqa: ARG001
 
 
 @baojia_web_require_auth
+async def baojia_web_sales_options(baojia_request):  # noqa: ARG001
+    """业务员下拉候选项：启用用户的用户名（无用户名时取姓名）。"""
+    baojia_rows = baojia_utils.baojia_list_users()
+    baojia_options = []
+    for baojia_row in baojia_rows:
+        if baojia_row["baojia_is_active"] != 1:
+            continue
+        baojia_name = (baojia_row["baojia_username"] or "").strip() or (baojia_row["baojia_full_name"] or "").strip()
+        if baojia_name and baojia_name not in baojia_options:
+            baojia_options.append(baojia_name)
+    return web.json_response({"options": baojia_options})
+
+
+@baojia_web_require_auth
 async def baojia_web_stats(baojia_request):  # noqa: ARG001
     """顶部数据汇总：国家总数、报价总条数、今日/本周/本月记录条数。"""
     return web.json_response(baojia_utils.baojia_overview_stats())
@@ -397,6 +411,20 @@ async def baojia_web_quotes_update(baojia_request):
 
 
 @baojia_web_require_auth
+async def baojia_web_quote_history(baojia_request):
+    """按报价 ID 返回操作历史，附带操作员信息。"""
+    try:
+        baojia_quote_id = int(baojia_request.match_info["baojia_quote_id"])
+    except (TypeError, ValueError):
+        return web.json_response({"ok": False, "error": "无效的报价 ID"}, status=400)
+    baojia_rows = baojia_utils.baojia_history_by_quote(baojia_quote_id)
+    return web.json_response({
+        "ok": True,
+        "history": [baojia_row_to_dict(r) for r in baojia_rows],
+    })
+
+
+@baojia_web_require_auth
 async def baojia_web_quotes_delete(baojia_request):
     """按 ID 删除报价（写历史）。"""
     baojia_quote_id = int(baojia_request.match_info["baojia_quote_id"])
@@ -429,9 +457,11 @@ def baojia_create_web_app():
     baojia_app.router.add_post("/api/users/{baojia_user_id}/password", baojia_web_users_reset_password)
     baojia_app.router.add_delete("/api/users/{baojia_user_id}", baojia_web_users_delete)
     baojia_app.router.add_get("/api/countries", baojia_web_countries)
+    baojia_app.router.add_get("/api/sales-options", baojia_web_sales_options)
     baojia_app.router.add_get("/api/stats", baojia_web_stats)
     baojia_app.router.add_get("/api/quotes", baojia_web_quotes_list)
     baojia_app.router.add_post("/api/quotes", baojia_web_quotes_create)
     baojia_app.router.add_put("/api/quotes/{baojia_quote_id}", baojia_web_quotes_update)
+    baojia_app.router.add_get("/api/quotes/{baojia_quote_id}/history", baojia_web_quote_history)
     baojia_app.router.add_delete("/api/quotes/{baojia_quote_id}", baojia_web_quotes_delete)
     return baojia_app
