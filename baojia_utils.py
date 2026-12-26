@@ -606,8 +606,8 @@ def baojia_quotes_list(baojia_country=None, baojia_type=None, baojia_material=No
     baojia_sql = "SELECT * FROM baojia_quotes WHERE 1=1"
     baojia_params = []
     if baojia_country:
-        baojia_sql += " AND baojia_country = ?"
-        baojia_params.append(baojia_country)
+        baojia_sql += " AND baojia_country LIKE ?"
+        baojia_params.append(f"%{baojia_country}%")
     if baojia_type:
         baojia_sql += " AND baojia_type = ?"
         baojia_params.append(baojia_type)
@@ -810,6 +810,21 @@ def baojia_history_by_group(baojia_group_id, baojia_limit=10):
         "SELECT * FROM baojia_quote_history WHERE baojia_group_id = ? "
         "ORDER BY baojia_history_id DESC LIMIT ?",
         (baojia_group_id, baojia_limit),
+    )
+
+
+def baojia_history_by_quote(baojia_quote_id, baojia_limit=50):
+    """按报价 ID 取最近的变更历史，附带操作员用户名与姓名。"""
+    return baojia_database.baojia_query(
+        """
+        SELECT h.*, u.baojia_username AS baojia_operator_username,
+               u.baojia_full_name AS baojia_operator_full_name
+        FROM baojia_quote_history h
+        LEFT JOIN baojia_users u ON u.baojia_user_id = h.baojia_changed_by
+        WHERE h.baojia_quote_id = ?
+        ORDER BY h.baojia_history_id DESC LIMIT ?
+        """,
+        (baojia_quote_id, baojia_limit),
     )
 
 
