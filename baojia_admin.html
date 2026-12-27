@@ -47,6 +47,18 @@
   .history-item { padding: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .history-item .history-actor { color: #111827; font-weight: 600; }
   .history-empty { color: #9ca3af; }
+  /* 可输入下拉框 */
+  .combo { position: relative; }
+  .form-row .combo input { padding-right: 32px; }
+  .combo-btn { position: absolute; top: 1px; right: 1px; bottom: 1px; width: 30px; border: none; background: transparent; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
+  .combo-arrow { border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid #6b7280; display: inline-block; }
+  .combo-menu { position: absolute; top: 100%; left: 0; right: 0; margin-top: 4px; background: #fff; border: 1px solid #d1d5db; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); max-height: 180px; overflow-y: auto; z-index: 30; display: none; }
+  .combo.open .combo-menu { display: block; }
+  .combo.open-up .combo-menu { top: auto; bottom: 100%; margin-top: 0; margin-bottom: 4px; }
+  .combo-item { padding: 7px 10px; font-size: 13px; cursor: pointer; color: #111827; }
+  .combo-item:hover { background: #f3f4f6; }
+  .combo-item.selected { background: #eff6ff; color: #1d4ed8; font-weight: 600; }
+  .combo-empty { padding: 7px 10px; font-size: 13px; color: #9ca3af; }
   .modal-footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
   .warn { background: #fef3c7; color: #92400e; padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; font-size: 13px; }
   .stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 16px; }
@@ -166,27 +178,6 @@
 </div>
 </div><!-- /#app -->
 
-<datalist id="dl-material">
-  <option value="渗透"></option>
-  <option value="盗刷"></option>
-  <option value="刷单"></option>
-  <option value="精聊"></option>
-  <option value="大区"></option>
-  <option value="换汇杀"></option>
-  <option value="拦截"></option>
-</datalist>
-<datalist id="dl-account">
-  <option value="钱包"></option>
-  <option value="卡"></option>
-  <option value="公户"></option>
-  <option value="私户"></option>
-</datalist>
-<datalist id="dl-settle">
-  <option value="拖算"></option>
-  <option value="进算"></option>
-</datalist>
-<datalist id="dl-sales"></datalist>
-
 <!-- 新建/编辑弹窗 -->
 <div class="modal-mask" id="modal">
   <div class="modal">
@@ -208,16 +199,24 @@
       </div>
       <div class="form-grid">
         <div class="form-row"><label>国家 *</label><input id="f-country" required></div>
-        <div class="form-row collect-only"><label>料性</label><input id="f-material" list="dl-material" autocomplete="off"></div>
-        <div class="form-row collect-only"><label>账户类别</label><input id="f-account" list="dl-account" autocomplete="off"></div>
-        <div class="form-row collect-only"><label>结算方式</label><input id="f-settle" list="dl-settle" autocomplete="off"></div>
+        <div class="form-row collect-only"><label>料性</label>
+          <div class="combo"><input id="f-material" autocomplete="off"><button type="button" class="combo-btn" tabindex="-1" aria-label="展开选项"><span class="combo-arrow"></span></button><div class="combo-menu"></div></div>
+        </div>
+        <div class="form-row collect-only"><label>账户类别</label>
+          <div class="combo"><input id="f-account" autocomplete="off"><button type="button" class="combo-btn" tabindex="-1" aria-label="展开选项"><span class="combo-arrow"></span></button><div class="combo-menu"></div></div>
+        </div>
+        <div class="form-row collect-only"><label>结算方式</label>
+          <div class="combo"><input id="f-settle" autocomplete="off"><button type="button" class="combo-btn" tabindex="-1" aria-label="展开选项"><span class="combo-arrow"></span></button><div class="combo-menu"></div></div>
+        </div>
         <div class="form-row"><label>手续费% *</label><input id="f-fee" type="number" step="0.01" required></div>
         <div class="form-row"><label>汇率 *</label><input id="f-rate" type="number" step="0.0001" required></div>
         <div class="form-row pay-only" style="display:none"><label>单笔费用</label><input id="f-single" type="number" step="0.01" value="0"></div>
         <div class="form-row"><label>群组 ID *</label><input id="f-gid" type="number" required></div>
         <div class="form-row"><label>群名称</label><input id="f-gname"></div>
         <div class="form-row"><label>所属公群</label><input id="f-parent"></div>
-        <div class="form-row"><label>业务员</label><input id="f-sales" list="dl-sales" autocomplete="off"></div>
+        <div class="form-row"><label>业务员</label>
+          <div class="combo"><input id="f-sales" autocomplete="off"><button type="button" class="combo-btn" tabindex="-1" aria-label="展开选项"><span class="combo-arrow"></span></button><div class="combo-menu"></div></div>
+        </div>
       </div>
       <div class="form-row"><label>备注</label><textarea id="f-remark"></textarea></div>
       <div class="modal-footer">
@@ -541,13 +540,93 @@ async function loadCountries() {
   dl.innerHTML = d.countries.map(c => `<option value="${esc(c)}"></option>`).join('');
 }
 
+let salesOptions = [];
+
 async function loadSalesOptions() {
   try {
     const r = await apiFetch('/api/sales-options');
     const d = await r.json();
-    const dl = document.getElementById('dl-sales');
-    dl.innerHTML = (d.options || []).map(name => `<option value="${esc(name)}"></option>`).join('');
+    salesOptions = d.options || [];
   } catch (e) {}
+}
+
+// ---------- 可输入下拉框 ----------
+const COMBO_OPTIONS = {
+  'f-material': ['渗透', '盗刷', '刷单', '精聊', '大区', '换汇杀', '拦截'],
+  'f-account': ['钱包', '卡', '公户', '私户'],
+  'f-settle': ['拖算', '进算'],
+};
+
+function comboOptionsFor(input) {
+  if (input.id === 'f-sales') return salesOptions;
+  return COMBO_OPTIONS[input.id] || [];
+}
+
+function closeAllCombos() {
+  document.querySelectorAll('.combo.open').forEach(w => w.classList.remove('open', 'open-up'));
+}
+
+function renderComboMenu(wrap) {
+  const input = wrap.querySelector('input');
+  const menu = wrap.querySelector('.combo-menu');
+  const options = comboOptionsFor(input);
+  const current = input.value.trim();
+  if (!options.length) {
+    menu.innerHTML = '<div class="combo-empty">暂无可选项</div>';
+    return;
+  }
+  menu.innerHTML = options.map(opt =>
+    `<div class="combo-item${opt === current ? ' selected' : ''}" data-value="${esc(opt)}">${esc(opt)}</div>`
+  ).join('');
+}
+
+function openCombo(wrap) {
+  if (wrap.classList.contains('open')) return;
+  closeAllCombos();
+  renderComboMenu(wrap);
+  wrap.classList.remove('open-up');
+  wrap.classList.add('open');
+  const modal = wrap.closest('.modal');
+  if (modal) {
+    const modalRect = modal.getBoundingClientRect();
+    const menuRect = wrap.querySelector('.combo-menu').getBoundingClientRect();
+    if (menuRect.bottom > modalRect.bottom) wrap.classList.add('open-up');
+  }
+}
+
+function toggleCombo(wrap) {
+  const wasOpen = wrap.classList.contains('open');
+  closeAllCombos();
+  if (!wasOpen) openCombo(wrap);
+}
+
+function setupCombos() {
+  document.querySelectorAll('.combo').forEach(wrap => {
+    const input = wrap.querySelector('input');
+    const btn = wrap.querySelector('.combo-btn');
+    const menu = wrap.querySelector('.combo-menu');
+    input.addEventListener('focus', () => openCombo(wrap));
+    input.addEventListener('click', () => openCombo(wrap));
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Escape') closeAllCombos();
+    });
+    btn.addEventListener('mousedown', e => e.preventDefault());
+    btn.addEventListener('click', e => {
+      e.preventDefault();
+      toggleCombo(wrap);
+    });
+    menu.addEventListener('mousedown', e => {
+      const item = e.target.closest('.combo-item');
+      if (item) {
+        e.preventDefault();
+        input.value = item.dataset.value;
+        closeAllCombos();
+      }
+    });
+  });
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.combo')) closeAllCombos();
+  });
 }
 
 async function loadQuotes() {
@@ -631,6 +710,7 @@ function openModal(row) {
   document.getElementById('f-sales').value = row ? (row.baojia_sales || '') : '';
   document.getElementById('f-remark').value = row ? (row.baojia_remark || '') : '';
   toggleType();
+  closeAllCombos();
   loadSalesOptions();
   loadQuoteHistory(row ? row.baojia_quote_id : null);
   document.getElementById('modal').classList.add('show');
@@ -670,6 +750,7 @@ async function loadQuoteHistory(quoteId) {
 }
 
 function closeModal() {
+  closeAllCombos();
   document.getElementById('modal').classList.remove('show');
 }
 
@@ -716,6 +797,7 @@ async function delQuote(id) {
   loadStats();
 }
 
+setupCombos();
 checkAuth();
 </script>
 </body>
